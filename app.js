@@ -18,53 +18,73 @@ const pool = new Pool({
 });
 
 app.post("/shorten-url", async (req, res) => {
-  const urlOriginal = req.body.url;
+  try {
+    const urlOriginal = req.body.url;
 
-  if (!urlOriginal) {
-    return res.status(400).json({ mensagem: "URL é obrigatória" });
+    if (!urlOriginal) {
+      return res.status(400).json({ mensagem: "URL é obrigatória" });
+    }
+
+    function gerarHash(url) {
+      return crypto
+        .createHash("sha256")
+        .update(url)
+        .digest("base64url")
+        .slice(0, 8);
+    }
+    const code = gerarHash(urlOriginal);
+
+
+    const checkQuery = "SELECT * FROM url WHERE code = $1";
+    const checkResult = await pool.query(checkQuery, [code]);
+
+    if (checkResult.rows.length > 0) {
+      return res.json(checkResult.rows[0]);
+    }
+    
+    const urlShortened = `http://localhost:${port}/${code}`;
+
+    const queryText = `
+      INSERT INTO url (url_original, code, url_shortened, created_at)
+      VALUES ($1, $2, $3, $4) RETURNING *
+    `;
+
+    const queryValues = [urlOriginal, code, urlShortened, new Date()];
+    const result = await pool.query(queryText, queryValues);
+
+    const savedUrl = result.rows[0];
+
+    return res.json(savedUrl);
+  } catch (error) {
+    return res.status(500).json({
+      mensagem: "Erro ao encurtar URL",
+    });
   }
-
-  function gerarHash(url) {
-    return crypto
-      .createHash("sha256")
-      .update(url)
-      .digest("base64url")
-      .slice(0, 8);
-  }
-  const code = gerarHash(urlOriginal);
-
-  const urlShortened = `http://localhost:${port}/${code}`;
-
-  const queryText = `
-    INSERT INTO url (url_original, code, url_shortened, created_at)
-    VALUES ($1, $2, $3, $4) RETURNING *
-  `;
-
-  const queryValues = [urlOriginal, code, urlShortened, new Date()];
-  const result = await pool.query(queryText, queryValues);
-
-  const savedUrl = result.rows[0];
-
-  return res.json(savedUrl);
 });
 
 app.get("/:code", async (req, res) => {
-  const code = req.params.code;
+  try {
+    const code = req.params.code;
 
-  const queryText = `
-    SELECT * FROM url WHERE code = $1
-  `;
+    const queryText = `
+      SELECT * FROM url WHERE code = $1
+    `;
 
-  const queryValues = [code];
+    const queryValues = [code];
 
-  const result = await pool.query(queryText, queryValues);
+    const result = await pool.query(queryText, queryValues);
 
-  const url = result.rows[0];
+    const url = result.rows[0];
 
-  if (url) {
-    return res.redirect(url.url_original);
-  } else {
-    return res.status(404).json({ mensagem: "URL não encontrada" });
+    if (url) {
+      return res.redirect(url.url_original);
+    } else {
+      return res.status(404).json({ mensagem: "URL não encontrada" });
+    }
+  } catch (error) {
+    return res.status(500).json({
+      mensagem: "Erro ao buscar URL",
+    });
   }
 });
 
