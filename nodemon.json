@@ -1,0 +1,9 @@
+{
+    "verbose": true,
+    "ignore": [
+        ".git",
+        "dist/", 
+        "node_modules/"
+    ],
+    "delay": 10000
+}
