@@ -43,13 +43,16 @@ app.post("/shorten-url", async (req, res) => {
     }
     
     const urlShortened = `http://localhost:${port}/${code}`;
+    
+    const expiresAt = new Date();
+    expiresAt.setMinutes(expiresAt.getMinutes() + 10);
 
     const queryText = `
-      INSERT INTO url (url_original, code, url_shortened, created_at)
-      VALUES ($1, $2, $3, $4) RETURNING *
+      INSERT INTO url (url_original, code, url_shortened, created_at, expires_at)
+      VALUES ($1, $2, $3, $4, $5) RETURNING *
     `;
 
-    const queryValues = [urlOriginal, code, urlShortened, new Date()];
+    const queryValues = [urlOriginal, code, urlShortened, new Date(), expiresAt];
     const result = await pool.query(queryText, queryValues);
 
     const savedUrl = result.rows[0];
@@ -77,6 +80,9 @@ app.get("/:code", async (req, res) => {
     const url = result.rows[0];
 
     if (url) {
+      if (url.expires_at && new Date(url.expires_at) < new Date()) {
+        return res.status(410).json({ mensagem: "URL expirada" });
+      }
       return res.redirect(url.url_original);
     } else {
       return res.status(404).json({ mensagem: "URL não encontrada" });
@@ -84,6 +90,23 @@ app.get("/:code", async (req, res) => {
   } catch (error) {
     return res.status(500).json({
       mensagem: "Erro ao buscar URL",
+    });
+  }
+});
+
+app.delete("/expired-urls", async (req, res) => {
+  try {
+    const result = await pool.query(
+      "DELETE FROM url WHERE expires_at IS NOT NULL AND expires_at < NOW() RETURNING *"
+    );
+    
+    return res.json({
+      mensagem: "URLs expiradas deletadas com sucesso",
+      quantidade: result.rowCount,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      mensagem: "Erro ao deletar URLs expiradas",
     });
   }
 });
